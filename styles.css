@@ -344,7 +344,7 @@ select { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid 
 #tension { --sch-u: 1; }
 .tn-line { fill: none; stroke: var(--text-secondary); stroke-width: calc(var(--chart-line) * var(--sch-u)); stroke-linejoin: round; }
 .tn-dot { fill: var(--fn); stroke: var(--text-primary); stroke-width: calc(1.5px * var(--sch-u)); }
-.tn-dot.now { stroke: var(--accent); stroke-width: calc(var(--chart-line) * 2 * var(--sch-u)); }
+.tn-dot.now { stroke: var(--text-primary); stroke-width: calc(var(--chart-line) * 2 * var(--sch-u)); }
 
 /* ---------- Palette ---------- */
 .palette { display: grid; gap: 10px; border-top: 1px solid var(--grid); padding-top: 14px; }
