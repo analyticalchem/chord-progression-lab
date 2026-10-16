@@ -158,7 +158,7 @@ const Views = (() => {
 
   // ---------- Voice leading ----------
   function voiceLeading(svg, { chords, voicings, current, noteName }) {
-    const title = `<title id="vl-title">Voice-leading graph: one column per bar, each note drawn at its pitch, with lines showing where each voice moves. The same notes are listed in the table below.</title>`;
+    const title = `<title id="vl-title">Voice-leading graph: one column per chord, each note drawn at its pitch, with lines showing where each voice moves. The same notes are listed in the table below.</title>`;
     if (!chords.length) { svg.innerHTML = title; svg.setAttribute('viewBox', '0 0 10 10'); svg.setAttribute('width', 10); svg.setAttribute('height', 10); return; }
     // Spacing follows the drawn-text size so presentation mode's larger labels still fit.
     const scale = (cssPx('--chart-font') || 12) / 12;

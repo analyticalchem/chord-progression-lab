@@ -772,7 +772,7 @@
         <p class="item-about">${esc(p.about)}</p>
         <div class="item-actions">
           <button type="button" class="btn" data-hear="${ref}" data-focus="hear-${ref}" aria-label="${playing ? 'Stop' : 'Listen to'} ${esc(p.name)}">${playing ? 'Stop' : 'Listen'}</button>
-          <button type="button" class="btn" data-load="${ref}" data-focus="load-${ref}" aria-label="Load ${esc(p.name)} into the builder">Load into builder</button>
+          <button type="button" class="btn" data-load="${ref}" data-focus="load-${ref}" aria-label="Load into builder: ${esc(p.name)}">Load into builder</button>
           <span class="item-mode">${p.mode}</span></div></article>`;
     };
     $('#tab-library').innerHTML = `<div class="items">${PRESETS.map((p, i) => item(p, i, 'p')).join('')}</div>`;
@@ -803,7 +803,8 @@
     state.selectedRest = null;
     pendingFocus = `slot-${state.selected}`;
     update();
-    $('.builder').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('.builder').scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
   }
 
   function suggest() {
