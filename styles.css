@@ -345,6 +345,13 @@ select { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid 
 .tn-line { fill: none; stroke: var(--text-secondary); stroke-width: calc(var(--chart-line) * var(--sch-u)); stroke-linejoin: round; }
 .tn-dot { fill: var(--fn); stroke: var(--text-primary); stroke-width: calc(1.5px * var(--sch-u)); }
 .tn-dot.now { stroke: var(--text-primary); stroke-width: calc(var(--chart-line) * 2 * var(--sch-u)); }
+/* Each point is a button: the strip around it takes the pointer, and keyboard focus outlines the
+   strip (a mouse click leaves no ring, as on the circle of fifths). */
+.tn-hit { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tn-hit:focus { outline: none; }
+.tn-target { fill: transparent; }
+.tn-hit:focus-visible .tn-target { stroke: var(--accent); stroke-width: calc(2px * var(--sch-u)); }
+html[data-present] .tn-hit:focus-visible .tn-target { stroke-width: calc(3px * var(--sch-u)); }
 
 /* ---------- Palette ---------- */
 .palette { display: grid; gap: 10px; border-top: 1px solid var(--grid); padding-top: 14px; }

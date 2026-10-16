@@ -14,6 +14,11 @@ const Views = (() => {
     return `<circle cx="${x}" cy="${y}" r="${r}" ${c}/>`;
   }
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // Playback redraws every view at each chord change. When nothing but the current chord differs, a
+  // view updates its marks in place, so a focused wedge, column or point keeps focus (and a screen
+  // reader is not told about it again).
+  const drawn = new WeakMap();
+  const unchanged = (svg, sig) => { if (drawn.get(svg) === sig) return true; drawn.set(svg, sig); return false; };
 
   // ---------- Keyboard ----------
   function Piano(el, lo, hi, onKey) {
@@ -100,8 +105,8 @@ const Views = (() => {
       const [mx, my] = polar((R_MID + R_OUT) / 2, p * 30), [nx, ny] = polar((R_IN + R_MID) / 2, p * 30);
       const so = majNum ? pair(FIG * fName, BOD * fSmall) / 2 : 0, si = minNum ? pair(FIG * fSmall, BOD * fSmall) / 2 : 0;
       const outer = `${inKey ? ' in-key' : ''}${isTonicMaj ? ' home' : ''}`, inner = `${inKey ? ' in-key' : ''}${isTonicMin ? ' home' : ''}`;
-      wedges += `<g class="cof-seg${outer}" data-pc="${FIFTHS[p]}" data-mode="major" tabindex="0" role="button" aria-label="${MAJ_LABELS[p]} major${majNum ? `, ${majNum} in this key` : ''}"><path d="${wedge(R_MID, R_OUT, a0, a1)}"/></g>`;
-      wedges += `<g class="cof-seg inner${inner}" data-pc="${(FIFTHS[p] + 9) % 12}" data-mode="minor" tabindex="0" role="button" aria-label="${MIN_LABELS[p].replace(/m$/, '')} minor${minNum ? `, ${minNum} in this key` : ''}"><path d="${wedge(R_IN, R_MID, a0, a1)}"/></g>`;
+      wedges += `<g class="cof-seg${outer}" data-pc="${FIFTHS[p]}" data-mode="major" data-focus="cof-${FIFTHS[p]}-major" tabindex="0" role="button" aria-label="${MAJ_LABELS[p]} major${majNum ? `, ${majNum} in this key` : ''}"><path d="${wedge(R_MID, R_OUT, a0, a1)}"/></g>`;
+      wedges += `<g class="cof-seg inner${inner}" data-pc="${(FIFTHS[p] + 9) % 12}" data-mode="minor" data-focus="cof-${(FIFTHS[p] + 9) % 12}-minor" tabindex="0" role="button" aria-label="${MIN_LABELS[p].replace(/m$/, '')} minor${minNum ? `, ${minNum} in this key` : ''}"><path d="${wedge(R_IN, R_MID, a0, a1)}"/></g>`;
       labels += `<text x="${mx}" y="${my - so}" class="cof-name${outer}">${MAJ_LABELS[p]}</text>`;
       if (majNum) labels += `<text x="${mx}" y="${my + so}" class="cof-num${outer}">${majNum}</text>`;
       labels += `<text x="${nx}" y="${ny - si}" class="cof-name small${inner}">${MIN_LABELS[p]}</text>`;
@@ -112,7 +117,7 @@ const Views = (() => {
 
     // The progression's roots, marked on their own wedges near the ring's inner edge, with arrows
     // bowing toward the centre between them.
-    let path = '';
+    let path = '', now = '';
     if (showPath) {
       const pts = chords.map(c => polar(isMinorish(c.quality) ? R_IN + 7 : R_MID + 8, chordPos(c) * 30));
       for (let i = 1; i < pts.length; i++) {
@@ -132,14 +137,16 @@ const Views = (() => {
       // The chord now playing: its own mark, larger, with a thick accent outline over a surface rim (8.6).
       if (current >= 0 && pts[current]) {
         const [x, y] = pts[current], fn = chords[current].color;
-        path += mark(x, y, r * 1.6, fn, 'cof-now-rim') + mark(x, y, r * 1.6, fn, 'cof-dot cof-now');
+        now = mark(x, y, r * 1.6, fn, 'cof-now-rim') + mark(x, y, r * 1.6, fn, 'cof-dot cof-now');
       }
     }
-    svg.innerHTML = h + wedges + `<g class="cof-path" aria-hidden="true">${path}</g><g class="cof-labels" aria-hidden="true">${labels}</g>`;
+    // Only the current chord's mark changed: redraw the progression layer and keep the wedges.
+    if (unchanged(svg, h + wedges + path + labels)) { svg.querySelector('.cof-path').innerHTML = path + now; return; }
+    svg.innerHTML = h + wedges + `<g class="cof-path" aria-hidden="true">${path}${now}</g><g class="cof-labels" aria-hidden="true">${labels}</g>`;
     svg.querySelectorAll('.cof-seg').forEach(g => {
-      const pick = viaKeyboard => onPick(+g.dataset.pc, g.dataset.mode, viaKeyboard);
-      g.addEventListener('click', () => pick(false));
-      g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(true); } });
+      const pick = () => onPick(+g.dataset.pc, g.dataset.mode);
+      g.addEventListener('click', pick);
+      g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); pick(); } });
     });
   }
 
@@ -159,11 +166,18 @@ const Views = (() => {
   // ---------- Voice leading ----------
   function voiceLeading(svg, { chords, voicings, current, noteName }) {
     const title = `<title id="vl-title">Voice-leading graph: one column per chord, each note drawn at its pitch, with lines showing where each voice moves. The same notes are listed in the table below.</title>`;
-    if (!chords.length) { svg.innerHTML = title; svg.setAttribute('viewBox', '0 0 10 10'); svg.setAttribute('width', 10); svg.setAttribute('height', 10); return; }
+    if (!chords.length) { svg.innerHTML = title; drawn.delete(svg); svg.setAttribute('viewBox', '0 0 10 10'); svg.setAttribute('width', 10); svg.setAttribute('height', 10); return; }
     // Spacing follows the drawn-text size so presentation mode's larger labels still fit.
     const scale = (cssPx('--chart-font') || 12) / 12;
     const COL = Math.round(104 * scale), LEFT = Math.round(40 * scale), TOP = Math.round(56 * scale), ROW = 6.5 * scale;
     const R = cssPx('--chart-marker') || 5, HIT = R * 2;
+    // Only the current chord changed: move the bold heading and thick outlines, keep the columns.
+    const names = voicings.map((v, i) => [v.bass, ...v.upper].map(m => noteName(i, m)));
+    if (unchanged(svg, JSON.stringify([chords.map(c => [c.name, c.text]), voicings, names, scale, R]))) {
+      svg.querySelectorAll('[data-colnote]').forEach(g => g.classList.toggle('cur', +g.dataset.colnote === current));
+      ['.vl-num', '.vl-chord'].forEach(s => svg.querySelectorAll(s).forEach((t, i) => t.classList.toggle('cur', i === current)));
+      return;
+    }
     const all = voicings.flatMap(v => [v.bass, ...v.upper]);
     const lo = Math.min(...all) - 2, hi = Math.max(...all) + 2;
     const W = LEFT + chords.length * COL + 12, H = TOP + (hi - lo) * ROW + 34 * scale;
@@ -178,7 +192,7 @@ const Views = (() => {
     // notes), never with a box drawn over the graph (style guide 8.6).
     const cur = i => (i === current ? ' cur' : '');
     chords.forEach((c, i) => {
-      h += `<rect x="${LEFT + i * COL + 3}" y="4" width="${COL - 6}" height="${H - 8}" rx="8" class="vl-col" data-col="${i}"
+      h += `<rect x="${LEFT + i * COL + 3}" y="4" width="${COL - 6}" height="${H - 8}" rx="8" class="vl-col" data-col="${i}" data-focus="vl-${i}"
         tabindex="0" role="button" aria-label="Play chord ${i + 1}, ${esc(c.name)}"><title>Play ${esc(c.name)}</title></rect>`;
       h += `<text x="${x(i)}" y="${22 * scale}" class="vl-num${cur(i)}">${esc(c.text)}</text><text x="${x(i)}" y="${38 * scale}" class="vl-chord${cur(i)}">${esc(c.name)}</text>`;
     });
@@ -218,22 +232,34 @@ const Views = (() => {
   }
 
   // ---------- Tension curve ----------
+  // Each point is a button that selects its chord and plays it. Its target is the whole strip of the
+  // curve around the point, so it is easy to hit, and the keyboard focus ring outlines that strip.
   function tension(svg, { chords, current }) {
     const W = 640, H = 96, P = 18;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    if (!chords.length) { svg.innerHTML = ''; return; }
+    if (!chords.length) { svg.innerHTML = ''; drawn.delete(svg); return; }
     const n = chords.length;
     const px = i => (n === 1 ? W / 2 : P + i * (W - 2 * P) / (n - 1));
     const py = t => H - 12 - (t / 100) * (H - 26);
     const pts = chords.map((c, i) => [px(i), py(c.tension)]);
-    let h = [25, 50, 75].map(t => `<line x1="${P}" x2="${W - P}" y1="${py(t)}" y2="${py(t)}" class="tn-grid"/>`).join('');
-    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join('');
-    if (n > 1) h += `<path d="${line}L${pts[n - 1][0]} ${py(0)}L${pts[0][0]} ${py(0)}Z" class="tn-area"/><path d="${line}" class="tn-line"/>`;
     // Marker sizes are CSS px converted to drawing units, so dots keep their size when the curve is narrow.
     const u = parseFloat(svg.style.getPropertyValue('--sch-u')) || 1;
     const r = (cssPx('--chart-marker') || 5) * u;
-    pts.forEach(([x, y], i) => {
-      h += mark(x, y, i === current ? r * 1.5 : r, chords[i].color, `tn-dot${i === current ? ' now' : ''}`);
+    const edge = k => (k <= 0 ? 0 : k >= n ? W : (px(k - 1) + px(k)) / 2), pad = 2 * u;
+    const inner = i => `<title>Select and play this chord</title>`
+      + `<rect x="${edge(i) + pad}" y="${pad}" width="${Math.max(1, edge(i + 1) - edge(i) - 2 * pad)}" height="${H - 2 * pad}" rx="${4 * u}" class="tn-target"/>`
+      + mark(pts[i][0], pts[i][1], i === current ? r * 1.5 : r, chords[i].color, `tn-dot${i === current ? ' now' : ''}`);
+    // Only the current chord changed: redraw inside each button and keep the buttons.
+    if (unchanged(svg, JSON.stringify([chords.map(c => [c.tension, c.color, c.name, c.text]), u, r]))) {
+      svg.querySelectorAll('[data-tn]').forEach(g => { g.innerHTML = inner(+g.dataset.tn); });
+      return;
+    }
+    let h = [25, 50, 75].map(t => `<line x1="${P}" x2="${W - P}" y1="${py(t)}" y2="${py(t)}" class="tn-grid"/>`).join('');
+    const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0] + ' ' + p[1]).join('');
+    if (n > 1) h += `<path d="${line}L${pts[n - 1][0]} ${py(0)}L${pts[0][0]} ${py(0)}Z" class="tn-area"/><path d="${line}" class="tn-line"/>`;
+    chords.forEach((c, i) => {
+      h += `<g class="tn-hit" data-tn="${i}" data-focus="tn-${i}" role="button" tabindex="0"
+        aria-label="Chord ${i + 1}, ${esc(c.text)} (${esc(c.name)}): tension ${c.tension}">${inner(i)}</g>`;
     });
     svg.innerHTML = h;
   }

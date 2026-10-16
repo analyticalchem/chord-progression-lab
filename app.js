@@ -139,10 +139,11 @@
     renderViews();
     renderTabs();
     fitAll();
-    if (fk) {
-      const el = document.querySelector(`[data-focus="${fk}"]`);
-      if (el && el !== document.activeElement) el.focus({ preventScroll: true });
-    }
+    refocus(fk);
+  }
+  function refocus(fk) {
+    const el = fk && document.querySelector(`[data-focus="${fk}"]`);
+    if (el && el !== document.activeElement) el.focus({ preventScroll: true });
   }
   function renderViews() {
     renderPiano();
@@ -156,12 +157,15 @@
   // presentation toggle (a hidden page runs no observer callbacks, so it is also called directly).
   let laneWidth = 0;
   function fitAll() {
+    const active = document.activeElement, fk = active && active.dataset ? active.dataset.focus : null;
     // The lane wraps by whole bars, so a width change can change how many bars fit on a row.
     const w = $('#lane').clientWidth;
     if (w !== laneWidth) { laneWidth = w; const t = shown(); layoutTimeline(t.beats, t.rests); }
     if (Views.fitSvg($('#circle'))) renderCircle();
     if (Views.fitSvg($('#tension'))) renderTension();
     $$('.visual-scroll').forEach(box => Views.fitScroll(box, box.dataset.scrollLabel));
+    // A redraw at the new size replaced the focused wedge or point: put focus back on its successor.
+    if (fk && !active.isConnected) refocus(fk);
   }
   // Coalesce resize bursts with a short timer rather than requestAnimationFrame, which never runs in
   // a background tab and would leave the scroll boxes unchecked after a resize there.
@@ -703,7 +707,7 @@
   }
 
   // A wedge click always sounds that wedge's triad; in "key" mode it also moves the key there.
-  function pickCircle(pc, mode, viaKeyboard) {
+  function pickCircle(pc, mode) {
     const key = Theory.makeKey(pc, mode);
     const chord = Theory.resolve({ id: 'd0' }, key);
     Sound.playChord(Theory.voice([chord], 'smooth')[0]);
@@ -713,9 +717,7 @@
     const out = $('#cofPlayed');
     if (out.textContent === played) out.textContent = ''; // a repeat click is announced again
     setText(out, played);
-    // Keep keyboard users on the wedge after the circle redraws; mouse clicks leave focus alone.
-    const seg = $(`#circle .cof-seg[data-pc="${pc}"][data-mode="${mode}"]`);
-    if (seg && viaKeyboard) seg.focus({ preventScroll: true });
+    // A key change redraws the circle; update() puts focus back on the wedge by its data-focus key.
   }
 
   function renderVoiceLeading() {
@@ -1055,6 +1057,7 @@
       if (!inst) return;
       Sound.playChord(D.voicings[i]);
       state.selected = inst.uid;
+      state.selectedRest = null;
       update();
       // Show which chord sounded on its own notes (thick accent outlines), not with a wash over the column.
       vl.querySelectorAll(`[data-colnote="${i}"]`).forEach(g => flash(g, 'ring'));
@@ -1072,6 +1075,28 @@
       if (!col || (e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();
       playColumn(+col.dataset.col, true);
+    });
+
+    // Tension curve: a point selects its chord and plays it. Focus follows the point's data-focus key
+    // through the redraw.
+    const tn = $('#tension');
+    const playPoint = i => {
+      const inst = state.prog[i];
+      if (!inst) return;
+      Sound.playChord(D.voicings[i]);
+      state.selected = inst.uid;
+      state.selectedRest = null;
+      update();
+    };
+    tn.addEventListener('click', e => {
+      const pt = e.target.closest('[data-tn]');
+      if (pt) playPoint(+pt.dataset.tn);
+    });
+    tn.addEventListener('keydown', e => {
+      const pt = e.target.closest('[data-tn]');
+      if (!pt || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      playPoint(+pt.dataset.tn);
     });
 
     $('.tabs-panel').addEventListener('click', e => {
